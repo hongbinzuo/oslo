@@ -1,0 +1,5 @@
+[oslo] 2026/02/18 12:13:35 scalp engine enabled (interval=3m)
+[oslo] 2026/02/18 12:13:35 multi-exchange mode: [Gate.io Binance]
+[oslo] 2026/02/18 12:13:35 loaded 11 historical signals
+[oslo] 2026/02/18 12:13:35 server started on http://127.0.0.1:8080 (symbols=[BTCUSDT ETHUSDT])
+[oslo] 2026/02/18 12:13:35 server error: listen tcp :8080: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.

@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "sample_size": 112,
+  "short_bias": 0.7009,
+  "sl_ratio": 0.1071,
+  "target_ratio": 0.0982,
+  "preferred_leverage": 50.0,
+  "preferred_risk_pct": 8.5,
+  "default_rr": 3.38,
+  "direction_count": {
+    "LONG": 29,
+    "SHORT": 74,
+    "BOTH": 9
+  }
+}
