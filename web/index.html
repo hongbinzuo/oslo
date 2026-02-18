@@ -78,6 +78,7 @@
     <body>
         <h2>OSLO 本地信号系统（5分钟自动）</h2>
         <div class="row" id="summary"></div>
+        <div class="row" id="stats"></div>
 
         <h3>最新信号（已去重）</h3>
         <table>
@@ -132,6 +133,8 @@
                     <th>TP1</th>
                     <th>Score</th>
                     <th>状态</th>
+                    <th>收益</th>
+                    <th>余额</th>
                 </tr>
             </thead>
             <tbody id="historyBody"></tbody>
@@ -170,9 +173,11 @@
                     });
                 }
                 const label = `时间(${activeTimezone})`;
-                const signalHeader = document.getElementById("signalTimeHeader");
+                const signalHeader =
+                    document.getElementById("signalTimeHeader");
                 if (signalHeader) signalHeader.textContent = label;
-                const historyHeader = document.getElementById("historyTimeHeader");
+                const historyHeader =
+                    document.getElementById("historyTimeHeader");
                 if (historyHeader) historyHeader.textContent = label;
             }
             function fmtTime(v) {
@@ -201,6 +206,69 @@
     <div class="card"><b>Cycle / Deduped</b>${data.cycle_count || 0} / ${data.deduped_count || 0}</div>
     <div class="card"><b>Timezone</b>${data.timezone || "UTC"}</div>
     <div class="card"><b>Error</b><span class="muted">${data.last_error || "None"}</span></div>
+  `;
+
+                // --- Stats calculation ---
+                const closed = (data.history || []).filter(
+                    (s) => s.status === "TP" || s.status === "SL",
+                );
+                const betSize = (s) => (s.mode === "scalp" ? 200 : 400);
+                const calcPnl = (s) => {
+                    const size = betSize(s);
+                    const cp = s.status === "TP" ? s.target_1 : s.stop_loss;
+                    return s.direction === "LONG"
+                        ? size * (cp / s.entry - 1)
+                        : size * (1 - cp / s.entry);
+                };
+                const calcStats = (trades) => {
+                    const tp = trades.filter((s) => s.status === "TP");
+                    const sl = trades.filter((s) => s.status === "SL");
+                    const total = tp.length + sl.length;
+                    const winRate = total
+                        ? ((tp.length / total) * 100).toFixed(1)
+                        : "-";
+                    const avgWin = tp.length
+                        ? tp.reduce((a, s) => a + calcPnl(s), 0) / tp.length
+                        : 0;
+                    const avgLoss = sl.length
+                        ? Math.abs(sl.reduce((a, s) => a + calcPnl(s), 0)) /
+                          sl.length
+                        : 0;
+                    const plRatio = avgLoss
+                        ? (avgWin / avgLoss).toFixed(2)
+                        : "-";
+                    return {
+                        tp: tp.length,
+                        sl: sl.length,
+                        total,
+                        winRate,
+                        plRatio,
+                    };
+                };
+                const all = calcStats(closed);
+                const swingTrades = closed.filter((s) => s.mode === "swing");
+                const scalpTrades = closed.filter((s) => s.mode === "scalp");
+                const sw = calcStats(swingTrades);
+                const sc = calcStats(scalpTrades);
+
+                let balance = 1000;
+                closed
+                    .slice()
+                    .sort(
+                        (a, b) => new Date(a.closed_at) - new Date(b.closed_at),
+                    )
+                    .forEach((s) => {
+                        balance += calcPnl(s);
+                    });
+                const pnl = balance - 1000;
+                const pnlClass = pnl >= 0 ? "status-tp" : "status-sl";
+
+                document.getElementById("stats").innerHTML = `
+    <div class="card"><b>总胜率</b>${all.winRate}% <span class="muted">(${all.tp}W / ${all.sl}L)</span></div>
+    <div class="card"><b>SWING 胜率</b><span class="swing">${sw.winRate}%</span> <span class="muted">(${sw.tp}W / ${sw.sl}L)</span></div>
+    <div class="card"><b>SCALP 胜率</b><span class="scalp">${sc.winRate}%</span> <span class="muted">(${sc.tp}W / ${sc.sl}L)</span></div>
+    <div class="card"><b>盈亏比</b>${all.plRatio}</div>
+    <div class="card"><b>账户余额</b>${fmt(balance, 2)} <span class="${pnlClass}">(${pnl >= 0 ? "+" : ""}${fmt(pnl, 2)})</span></div>
   `;
 
                 const signalBody = document.getElementById("signalBody");
@@ -249,26 +317,38 @@
                         .join("") ||
                     '<tr><td colspan="10" class="muted">等待数据...</td></tr>';
 
-                const hist = (data.history || [])
-                    .slice()
-                    .reverse()
-                    .slice(0, 50);
+                const histAll = (data.history || []).slice();
+                let bal = 1000;
+                histAll.forEach((s) => {
+                    if (s.status === "TP" || s.status === "SL") {
+                        s._pnl = calcPnl(s);
+                        bal += s._pnl;
+                        s._bal = bal;
+                    }
+                });
+                const hist = histAll.slice().reverse().slice(0, 50);
                 const historyBody = document.getElementById("historyBody");
                 historyBody.innerHTML =
                     hist
-                        .map(
-                            (s) => `
+                        .map((s) => {
+                            const pnlStr =
+                                s._pnl != null
+                                    ? `<span class="${s._pnl >= 0 ? "status-tp" : "status-sl"}">${s._pnl >= 0 ? "+" : ""}${fmt(s._pnl, 2)}</span>`
+                                    : "-";
+                            const balStr =
+                                s._bal != null ? fmt(s._bal, 2) : "-";
+                            return `
     <tr>
       <td>${fmtTime(s.generated_at)}</td><td>${s.symbol}</td>
       <td class="${s.mode === "scalp" ? "scalp" : "swing"}">${s.mode || "swing"}</td>
       <td class="${directionClass(s.direction)}">${s.direction}</td>
       <td>${fmt(s.entry, 2)}</td><td>${fmt(s.stop_loss, 2)}</td><td>${fmt(s.target_1, 2)}</td><td>${fmt(s.score, 1)}</td>
       <td class="${s.status === "TP" ? "status-tp" : s.status === "SL" ? "status-sl" : "status-open"}">${s.status || "-"}</td>
-    </tr>
-  `,
-                        )
+      <td>${pnlStr}</td><td>${balStr}</td>
+    </tr>`;
+                        })
                         .join("") ||
-                    '<tr><td colspan="9" class="muted">暂无历史</td></tr>';
+                    '<tr><td colspan="11" class="muted">暂无历史</td></tr>';
             }
 
             refresh().catch(console.error);
